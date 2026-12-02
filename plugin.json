@@ -3,12 +3,12 @@
   "name": "agent-dock",
   "displayName": "Agent Dock",
   "version": "1.0.0",
-  "description": "Create custom Antigravity agents directly inside chat, capture any live or recent subagent into a reusable permanent agent, and mention them via @rules:agent- or one-click context pills.",
+  "description": "Create permanent Antigravity agents inline in chat, capture any live or recent subagent in one click, and invoke them via @rules:agent- or context pills.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "打開對話內聯表單幫我建立一個新的永久 Agent",
-    "把目前或近期對話中使用過的子代理收錄為永久 Agent",
-    "打開 Agent Dock 側邊欄管理我的永久 Agents 與快速派工"
+    "Open the inline Agent Creator form (/new-agent) to build a new permanent custom agent",
+    "Open Subagent Capture (/save-agent) to save recent subagents as reusable permanent agents",
+    "Open Agent Dock (/agent-dock) to manage permanent agents, @rules:agent- bridges, and dispatch tasks"
   ],
   "author": {
     "name": "gjellerup1857",
