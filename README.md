@@ -4,15 +4,20 @@
 [![Node.js >= 18](https://img.shields.io/badge/Node.js-%3E%3D18-339933.svg)](https://nodejs.org/)
 [![Platform: macOS | Windows | Linux](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6e56cf.svg)](#安裝方式-installation)
 
-> **跨平台、零執行期依賴的 Antigravity 原生 MCP App 外掛** — 讓你在對話視窗內直接建立永久自訂 Agent（`/new-agent`）、隨時捕獲並一鍵收錄任何狀態下的子代理（`/save-agent` ＋ 子代理雷達），並透過零常駐 Token 的 `@rules:agent-` 橋接規則在原生 `@` 選單即時呼叫或從側邊欄一鍵貼入 Context Pill 派工。
+> **Turn any one-off Antigravity subagent or workflow into a reusable permanent Agent in 10 seconds — and dispatch multiple specialists in parallel via `@rules:agent-` with 0 idle token overhead.**
 >
-> **A cross-platform, zero-runtime-dependency native MCP App plugin for Google Antigravity** to create permanent custom agents inline in chat (`/new-agent`), capture any live or recent subagent in any state (`/save-agent` & Subagent Radar), and invoke them instantly via zero-token `@rules:agent-` mention bridges or one-click Context Pills.
+> **10 秒把任何一次性的 Antigravity 子代理轉成可複用永久 Agent，並透過零常駐 Token 的 `@rules:agent-` 橋接規則在原生 `@` 選單即時並行派工**——省去手寫 YAML 踩坑與拼錯工具名導致子代理掛起的反覆試錯。
 
 ---
 
-## 為什麼需要 Agent Dock？Why Agent Dock?
+## Before vs. After Agent Dock
 
-Google Antigravity 支援透過 `.agents/agents/` 與 `~/.gemini/config/agents/` 定義永久自訂 Agent，但原生 App 介面目前尚未提供對話內建立表單、子代理收錄工具，也不在原生 `@` 選單列出自訂子代理。**Agent Dock** 用 100% 官方合法機制一次補齊這三塊拼圖：
+| Workflow | Before (Manual Antigravity Setup) | After (With Agent Dock) |
+| :--- | :--- | :--- |
+| **Creating Custom Agents** | Hand-editing `.agents/agents/<name>/agent.md` YAML frontmatter; a single typo in `tools:` can cause subagents to hang silently. | Type `/new-agent` in chat for a guided inline form with templates, validated built-in tool chips, and unknown-tool warnings. |
+| **Saving Good Subagents** | Great ad-hoc subagents built during a task disappear once the conversation ends. | Run `/save-agent` or double-click any card in **Subagent Radar** (`PostToolUse` + transcript fusion) to promote it in any state (`running` / `idle` / `done` / `error`). |
+| **Invoking Custom Agents** | Native `@` menu does not list custom subagents; you have to re-describe roles manually in every chat. | Auto-generates zero-token `trigger: manual` bridges (`@rules:agent-<name>`) that appear right in the native `@` menu and support parallel multi-agent dispatch. |
+| **Reusing Across Projects** | Manually copying markdown files between `.agents/agents/` and `~/.gemini/config/agents/`. | One-click copy between Project and Global scopes, plus instant `Attach Pill` and `Dispatch` from the side panel. |
 
 ![Agent Dock Workflow — Create Inline, Capture Any Subagent, Mention via @rules:agent-](./assets/screenshots/01-hero-workflow.png)
 
@@ -48,10 +53,14 @@ Google Antigravity 支援透過 `.agents/agents/` 與 `~/.gemini/config/agents/`
 
 ---
 
-## 系統需求 Requirements
+## 相容性與系統需求 Compatibility & Requirements
 
-- **Google Antigravity**（支援 MCP Apps 與外掛系統之桌面版或 CLI）
-- **Node.js ≥ 18.0.0**（macOS / Windows / Linux 皆支援）
+| Host / Platform | Support | Available Capabilities |
+| :--- | :---: | :--- |
+| **Antigravity Desktop App (2.0+)** | ✅ Full | Inline Chat Cards (`/new-agent`, `/save-agent`), Side Panel (`aux_pane`), Left Sidebar (`global`), `@rules:agent-` bridges & `PostToolUse` Subagent Radar |
+| **Antigravity IDE** | ✅ Full | Inline Chat Cards, Side Panel (`aux_pane`), `@rules:agent-` mention bridges & live subagent capture hooks |
+| **Antigravity CLI (`agy`)** | ✅ Supported | `agy plugin install/enable/validate`, permanent `.agents/agents/` & `@rules:agent-` files, `PostToolUse` capture hook (interactive UI cards require Desktop/IDE) |
+| **Operating Systems** | ✅ Cross-Platform | **macOS**, **Windows**, and **Linux** (requires **Node.js ≥ 18.0.0**, zero external runtime dependencies) |
 
 ---
 
