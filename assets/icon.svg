@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="ad-bg" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="55%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="ad-visor" x1="34" y1="44" x2="94" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="26" fill="url(#ad-bg)"/>
+  <!-- Antenna / Radar wave -->
+  <line x1="64" y1="26" x2="64" y2="36" stroke="#e0e7ff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="64" cy="24" r="4.5" fill="#38bdf8" stroke="#ffffff" stroke-width="2"/>
+  <!-- Agent Head -->
+  <rect x="30" y="36" width="68" height="44" rx="14" fill="#ffffff" fill-opacity="0.96"/>
+  <!-- Visor -->
+  <rect x="38" y="45" width="52" height="24" rx="9" fill="url(#ad-visor)"/>
+  <!-- Eyes -->
+  <circle cx="52" cy="57" r="5" fill="#38bdf8"/>
+  <circle cx="76" cy="57" r="5" fill="#a5b4fc"/>
+  <!-- Dock base bar -->
+  <rect x="28" y="88" width="72" height="14" rx="7" fill="#ffffff" fill-opacity="0.92"/>
+  <circle cx="44" cy="95" r="3" fill="#4f46e5"/>
+  <circle cx="64" cy="95" r="3" fill="#0ea5e9"/>
+  <circle cx="84" cy="95" r="3" fill="#22c55e"/>
+</svg>
