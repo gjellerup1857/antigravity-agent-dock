@@ -484,6 +484,58 @@ test("MCP server tools/list exposes all 4 standard annotations on every tool", a
     assert.equal(byName.get("open_subagent_capture").annotations.readOnlyHint, true);
     assert.equal(byName.get("ad_delete_agent").annotations.destructiveHint, true);
     assert.equal(byName.get("ad_copy_agent_scope").annotations.destructiveHint, true);
+
+    // Exercise remaining app-only RPC tools (`ad_get_state`, `ad_toggle_bridge`) in isolated sandbox
+    const sb = makeSandbox();
+    try {
+      const stateRes = await rpc(3, "tools/call", {
+        name: "ad_get_state",
+        arguments: { workspace: sb.workspace },
+      });
+      assert.equal(stateRes.result?.structuredContent?.ok, true);
+
+      const saveRes = await rpc(4, "tools/call", {
+        name: "ad_save_agent",
+        arguments: {
+          name: "rpc-bridge-demo",
+          scope: "project",
+          workspace: sb.workspace,
+          description: "Sandbox agent for bridge toggle RPC test.",
+          systemPrompt: "You verify bridge toggling.",
+          enableMentionBridge: false,
+        },
+      });
+      assert.equal(saveRes.result?.structuredContent?.name, "rpc-bridge-demo");
+
+      const bridgeOn = await rpc(5, "tools/call", {
+        name: "ad_toggle_bridge",
+        arguments: {
+          name: "rpc-bridge-demo",
+          scope: "project",
+          workspace: sb.workspace,
+          enabled: true,
+        },
+      });
+      assert.equal(bridgeOn.result?.structuredContent?.ok, true);
+      assert.equal(bridgeOn.result?.structuredContent?.bridge?.enabled, true);
+      const bridgeFile = bridgeOn.result?.structuredContent?.bridge?.path;
+      assert.ok(bridgeFile && fs.existsSync(bridgeFile));
+
+      const bridgeOff = await rpc(6, "tools/call", {
+        name: "ad_toggle_bridge",
+        arguments: {
+          name: "rpc-bridge-demo",
+          scope: "project",
+          workspace: sb.workspace,
+          enabled: false,
+        },
+      });
+      assert.equal(bridgeOff.result?.structuredContent?.ok, true);
+      assert.equal(bridgeOff.result?.structuredContent?.bridge?.enabled, false);
+      assert.equal(fs.existsSync(bridgeFile), false);
+    } finally {
+      fs.rmSync(sb.root, { recursive: true, force: true });
+    }
   } finally {
     child.kill();
     fs.rmSync(tmpDir, { recursive: true, force: true });
