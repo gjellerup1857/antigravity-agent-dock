@@ -1,6 +1,6 @@
 {
   "name": "agent-dock",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Cross-platform Antigravity MCP App plugin for creating permanent agents in chat, capturing any subagent on demand, and invoking them via @rules:agent- or context pills.",
   "type": "module",
   "license": "MIT",

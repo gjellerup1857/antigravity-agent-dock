@@ -79,7 +79,7 @@ async function main() {
   const manager = new AgentDockManager({ dataDir });
 
   const server = new McpServer(
-    { name: "agent-dock", version: "1.0.0" },
+    { name: "agent-dock", version: "1.0.1" },
     { capabilities: { resources: {}, tools: {} } }
   );
 
@@ -173,6 +173,12 @@ async function main() {
         workspace: z.string().optional().describe("Optional absolute workspace path."),
         tab: z.enum(["agents", "radar"]).optional().describe("Initial tab to focus ('agents' or 'radar')."),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: {
         ui: { resourceUri: PANEL_URI },
         "com.google.antigravity/ui": {
@@ -216,6 +222,12 @@ async function main() {
         prefillTools: z.array(z.string()).optional().describe("Suggested tool allowlist."),
         prefillCommandExecutionPolicy: z.enum(["sandbox", "auto", "eager", "off"]).optional(),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: {
         ui: { resourceUri: INLINE_URI },
       },
@@ -256,6 +268,12 @@ async function main() {
       inputSchema: {
         workspace: z.string().optional().describe("Optional absolute workspace path."),
       },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: {
         ui: { resourceUri: INLINE_URI },
       },
@@ -286,6 +304,12 @@ async function main() {
       description: "Refresh workspace agents, captured subagent radar, and recent workspaces.",
       inputSchema: {
         workspace: z.string().optional(),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
       },
       _meta: APP_ONLY,
     },
@@ -321,6 +345,12 @@ async function main() {
         plugins: z.array(z.string()).optional(),
         enableMentionBridge: z.boolean().optional(),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY,
     },
     async (args) => {
@@ -349,6 +379,12 @@ async function main() {
         scope: z.enum(["project", "global"]),
         workspace: z.string().optional(),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY,
     },
     async (args) => {
@@ -374,6 +410,12 @@ async function main() {
         scope: z.enum(["project", "global"]),
         workspace: z.string().optional(),
         enabled: z.boolean(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
       },
       _meta: APP_ONLY,
     },
@@ -405,6 +447,12 @@ async function main() {
         workspace: z.string().optional(),
         pluginName: z.string().optional(),
         move: z.boolean().optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
       },
       _meta: APP_ONLY,
     },
