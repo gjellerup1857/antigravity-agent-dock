@@ -1,5 +1,6 @@
 # Agent Dock
 
+[![M8ven Verified: Grade A](https://m8ven.ai/badge/mcp/gjellerup1857/antigravity-agent-dock)](https://m8ven.ai/mcp/gjellerup1857/antigravity-agent-dock?s=readme)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 18](https://img.shields.io/badge/Node.js-%3E%3D18-339933.svg)](https://nodejs.org/)
 [![Platform: macOS | Windows | Linux](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-6e56cf.svg)](#安裝方式-installation)
