@@ -78,6 +78,7 @@ export const I18N = {
     btnSendDispatch: "送出派工",
     dispatchPlaceholder: "輸入要交辦給此 Agent 的具體任務說明...",
     unknownToolsWarn: "偵測到非內建工具名稱：{tools}。若名稱拼錯，Antigravity 子代理執行時可能卡住。",
+    preservedYamlHint: "已偵測進階 YAML 欄位（{keys}），儲存、改名或複製時將完整保留。",
     savedBannerTitle: "已建立永久 Agent：{name}",
     savedMentionHint: "在對話框輸入 @rules:agent- 即可於原生選單看到並點選此 Agent！",
     toastSaved: "已儲存永久 Agent「{name}」",
@@ -173,6 +174,7 @@ export const I18N = {
     btnSendDispatch: "Send Task",
     dispatchPlaceholder: "Describe the task to delegate to this agent...",
     unknownToolsWarn: "Unknown tool names detected: {tools}. Misspelled tools can hang subagent execution.",
+    preservedYamlHint: "Advanced YAML fields detected ({keys}); they will be preserved intact on save, rename, or fork.",
     savedBannerTitle: "Permanent Agent Saved: {name}",
     savedMentionHint: "Type @rules:agent- in chat to pick this agent from the native @ menu!",
     toastSaved: "Saved permanent agent '{name}'",
@@ -413,6 +415,12 @@ export function renderAgentFormHtml({ t, form, meta, hasWorkspace, compact = fal
       <label class="form-label" for="ad-prompt">${escapeHtml(t("fieldPrompt"))}</label>
       <textarea id="ad-prompt" name="systemPrompt" rows="${compact ? 6 : 8}" placeholder="# System Prompt&#10;You are...">${escapeHtml(form.systemPrompt || "")}</textarea>
     </div>
+
+    ${
+      form.extraFrontmatterKeys?.length
+        ? `<div class="banner">${escapeHtml(t("preservedYamlHint", { keys: form.extraFrontmatterKeys.join(", ") }))}</div>`
+        : ""
+    }
 
     <label class="checkbox-row">
       <input type="checkbox" name="enableMentionBridge" ${form.enableMentionBridge !== false ? "checked" : ""} />

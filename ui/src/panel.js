@@ -113,6 +113,10 @@ function openCreateModal(prefill = null, mode = "create") {
     form: {
       name: prefill?.name || "",
       previousName: mode === "edit" ? prefill?.name || "" : "",
+      sourceScope: prefill?.sourceScope || "",
+      sourceName: prefill?.sourceName || "",
+      sourcePluginName: prefill?.sourcePluginName || "",
+      extraFrontmatterKeys: Array.isArray(prefill?.extraFrontmatterKeys) ? [...prefill.extraFrontmatterKeys] : [],
       scope: prefill?.scope || (hasWs ? "project" : "global"),
       description: prefill?.description || "",
       model: prefill?.model || "inherit",
@@ -186,13 +190,28 @@ async function handleSaveModal() {
   state.modal.error = "";
   render();
   try {
-    const res = await callServer("ad_save_agent", {
-      ...f,
+    const payload = {
       name: f.name.trim(),
+      scope: f.scope,
       description: f.description.trim(),
       systemPrompt: f.systemPrompt.trim(),
+      model: f.model,
+      commandExecutionPolicy: f.commandExecutionPolicy,
+      mainAgent: f.mainAgent,
+      subagent: f.subagent,
+      tools: f.tools,
+      skills: f.skills,
+      plugins: f.plugins,
+      enableMentionBridge: f.enableMentionBridge,
       workspace: state.workspace,
-    });
+    };
+    if (f.previousName) payload.previousName = f.previousName;
+    if (f.sourceScope && f.sourceName) {
+      payload.sourceScope = f.sourceScope;
+      payload.sourceName = f.sourceName;
+      if (f.sourcePluginName) payload.sourcePluginName = f.sourcePluginName;
+    }
+    const res = await callServer("ad_save_agent", payload);
     if (res.state) applyBootstrap(res.state);
     state.modal = null;
     state.tab = "agents";
@@ -695,7 +714,14 @@ root.addEventListener("click", async (e) => {
     const agent = state.agents.find((a) => a.id === id);
     if (agent) {
       openCreateModal(
-        { ...agent, scope: state.workspace ? "project" : "global", bridgeEnabled: true },
+        {
+          ...agent,
+          scope: state.workspace ? "project" : "global",
+          sourceScope: agent.scope,
+          sourceName: agent.name,
+          sourcePluginName: agent.pluginName || "",
+          bridgeEnabled: true,
+        },
         "create"
       );
     }

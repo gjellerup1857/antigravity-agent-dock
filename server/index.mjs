@@ -67,10 +67,11 @@ function okResult(text, structuredContent) {
 
 function errResult(err) {
   const msg = err instanceof Error ? err.message : String(err);
+  const code = err && typeof err === "object" && err.code ? String(err.code) : undefined;
   return {
     isError: true,
     content: [{ type: "text", text: `Error: ${msg}` }],
-    structuredContent: { ok: false, error: msg },
+    structuredContent: { ok: false, error: msg, ...(code ? { code } : {}) },
   };
 }
 
@@ -79,7 +80,7 @@ async function main() {
   const manager = new AgentDockManager({ dataDir });
 
   const server = new McpServer(
-    { name: "agent-dock", version: "1.0.1" },
+    { name: "agent-dock", version: "1.0.2" },
     { capabilities: { resources: {}, tools: {} } }
   );
 
@@ -332,6 +333,10 @@ async function main() {
       inputSchema: {
         name: z.string(),
         previousName: z.string().optional(),
+        sourceScope: z.enum(["project", "global", "plugin"]).optional(),
+        sourceName: z.string().optional(),
+        sourcePluginName: z.string().optional(),
+        overwrite: z.boolean().optional(),
         scope: z.enum(["project", "global"]),
         workspace: z.string().optional(),
         description: z.string(),
@@ -447,6 +452,8 @@ async function main() {
         workspace: z.string().optional(),
         pluginName: z.string().optional(),
         move: z.boolean().optional(),
+        overwrite: z.boolean().optional(),
+        enableMentionBridge: z.boolean().optional(),
       },
       annotations: {
         readOnlyHint: false,

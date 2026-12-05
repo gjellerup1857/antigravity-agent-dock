@@ -541,3 +541,228 @@ test("MCP server tools/list exposes all 4 standard annotations on every tool", a
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// ──────────────────────────────────────────────────────────────
+// Regression Tests for F08
+// ──────────────────────────────────────────────────────────────
+
+test("F08: edit, rename, copy, move, and plugin fork preserve nested & zero-indented YAML frontmatter and guard conflicts", () => {
+  const sb = makeSandbox();
+  try {
+    // 1. Seed project agent with nested mcpServers, zero-indented YAML sequence, comment, and customMeta
+    const seedPath = path.join(sb.workspace, ".agents", "agents", "db-auditor", "agent.md");
+    fs.mkdirSync(path.dirname(seedPath), { recursive: true });
+    const seedMd = `---
+name: db-auditor
+description: "Audit DB schemas"
+tools:
+  - read_file
+  - send_message
+mainAgent: false
+subagent: true
+model: pro
+commandExecutionPolicy: sandbox
+mcpServers:
+- name: postgres
+  command: npx
+  # preserve inline YAML comment
+  args:
+    - -y
+    - "@modelcontextprotocol/server-postgres"
+  env:
+    PGHOST: localhost
+customMeta:
+  owner: security-team
+  tier: 1
+---
+
+# System Prompt
+Audit SQL migrations safely.
+`;
+    fs.writeFileSync(seedPath, seedMd, "utf8");
+
+    // 1a. Verify parser captures zero-indented list + nested blocks + keys
+    const parsedSeed = parseAgentMarkdown(seedMd, "db-auditor");
+    assert.deepEqual(parsedSeed.extraFrontmatterKeys, ["mcpServers", "customMeta"]);
+    assert.ok(parsedSeed.extraFrontmatterLines.some((l) => l.includes("- name: postgres")));
+    assert.ok(parsedSeed.extraFrontmatterLines.some((l) => l.includes("PGHOST: localhost")));
+    assert.ok(parsedSeed.extraFrontmatterLines.some((l) => l.includes("# preserve inline YAML comment")));
+
+    // 1b. Same-name edit preserves all advanced YAML
+    const edited = sb.manager.saveAgent({
+      name: "db-auditor",
+      previousName: "db-auditor",
+      scope: "project",
+      workspace: sb.workspace,
+      description: "Audit DB schemas (updated)",
+      systemPrompt: "# System Prompt\nAudit SQL migrations safely v2.",
+      tools: ["read_file", "send_message"],
+      model: "pro",
+      commandExecutionPolicy: "sandbox",
+      mainAgent: false,
+      subagent: true,
+      enableMentionBridge: false,
+    });
+    const editedRaw = fs.readFileSync(edited.filePath, "utf8");
+    assert.ok(editedRaw.includes("mcpServers:"));
+    assert.ok(editedRaw.includes("- name: postgres"));
+    assert.ok(editedRaw.includes("PGHOST: localhost"));
+    assert.ok(editedRaw.includes("owner: security-team"));
+    assert.deepEqual(edited.extraFrontmatterKeys, ["mcpServers", "customMeta"]);
+
+    // 2. Copy project -> global preserves advanced YAML AND keeps bridgeEnabled=false (does not force true)
+    const copied = sb.manager.copyAgentScope({
+      name: "db-auditor",
+      fromScope: "project",
+      toScope: "global",
+      workspace: sb.workspace,
+      move: false,
+    });
+    const copiedRaw = fs.readFileSync(copied.filePath, "utf8");
+    assert.ok(copiedRaw.includes("mcpServers:"));
+    assert.ok(copiedRaw.includes("PGHOST: localhost"));
+    assert.ok(copiedRaw.includes("owner: security-team"));
+    assert.equal(copied.bridge.enabled, false, "Copy must preserve source bridgeEnabled=false");
+
+    // 3. Copy/Move to existing target without overwrite must throw AGENT_ALREADY_EXISTS and keep source intact
+    assert.throws(
+      () =>
+        sb.manager.copyAgentScope({
+          name: "db-auditor",
+          fromScope: "project",
+          toScope: "global",
+          workspace: sb.workspace,
+          move: true,
+        }),
+      (err) => err.code === "AGENT_ALREADY_EXISTS"
+    );
+    assert.equal(fs.existsSync(seedPath), true, "Source must NOT be deleted when move hits conflict");
+
+    // 4. Rename preserves advanced YAML and deletes old file only after target verification
+    const renamed = sb.manager.saveAgent({
+      name: "db-auditor-v2",
+      previousName: "db-auditor",
+      scope: "project",
+      workspace: sb.workspace,
+      description: "Audit DB schemas renamed",
+      systemPrompt: "# System Prompt\nRenamed prompt.",
+      tools: ["read_file", "send_message"],
+      model: "pro",
+      commandExecutionPolicy: "sandbox",
+      mainAgent: false,
+      subagent: true,
+      enableMentionBridge: false,
+    });
+    const renamedRaw = fs.readFileSync(renamed.filePath, "utf8");
+    assert.ok(renamedRaw.includes("mcpServers:"));
+    assert.ok(renamedRaw.includes("PGHOST: localhost"));
+    assert.ok(renamedRaw.includes("owner: security-team"));
+    assert.equal(fs.existsSync(seedPath), false, "Old path removed after verified rename");
+
+    // 5. Rename collision protection: must reject and prevent cross-contamination of extra YAML
+    const srcP = path.join(sb.workspace, ".agents", "agents", "src-agent", "agent.md");
+    const dstP = path.join(sb.workspace, ".agents", "agents", "dst-agent", "agent.md");
+    fs.mkdirSync(path.dirname(srcP), { recursive: true });
+    fs.mkdirSync(path.dirname(dstP), { recursive: true });
+    fs.writeFileSync(srcP, "---\nname: src-agent\ndescription: \"src\"\nmcpServers:\n  src_mcp:\n    command: src-cmd\n---\n\nSrc body\n");
+    fs.writeFileSync(dstP, "---\nname: dst-agent\ndescription: \"dst\"\nmcpServers:\n  dst_mcp:\n    command: dst-cmd\n---\n\nDst body\n");
+
+    assert.throws(
+      () =>
+        sb.manager.saveAgent({
+          name: "dst-agent",
+          previousName: "src-agent",
+          scope: "project",
+          workspace: sb.workspace,
+          description: "collision",
+          systemPrompt: "Src body",
+          enableMentionBridge: false,
+        }),
+      (err) => err.code === "AGENT_ALREADY_EXISTS"
+    );
+    assert.ok(fs.readFileSync(srcP, "utf8").includes("src_mcp"), "Source preserved on rename conflict");
+    assert.ok(fs.readFileSync(dstP, "utf8").includes("dst_mcp"), "Target preserved on rename conflict");
+
+    // Explicit overwrite=true on rename takes SOURCE extra YAML (not destination's)
+    const overwritten = sb.manager.saveAgent({
+      name: "dst-agent",
+      previousName: "src-agent",
+      scope: "project",
+      workspace: sb.workspace,
+      overwrite: true,
+      description: "overwritten cleanly",
+      systemPrompt: "Src body",
+      enableMentionBridge: false,
+    });
+    const overwrittenRaw = fs.readFileSync(overwritten.filePath, "utf8");
+    assert.ok(overwrittenRaw.includes("src_mcp"), "Overwrite rename must carry source mcpServers");
+    assert.ok(!overwrittenRaw.includes("dst_mcp"), "Must not cross-contaminate old destination YAML");
+    assert.equal(fs.existsSync(srcP), false);
+
+    // 6. Move project -> global preserves advanced YAML and deletes source only after verification
+    const moved = sb.manager.copyAgentScope({
+      name: "dst-agent",
+      fromScope: "project",
+      toScope: "global",
+      workspace: sb.workspace,
+      move: true,
+    });
+    const movedRaw = fs.readFileSync(moved.filePath, "utf8");
+    assert.ok(movedRaw.includes("src_mcp"));
+    assert.equal(fs.existsSync(dstP), false);
+
+    // 7. Fork from read-only plugin agent preserves plugin's advanced mcpServers
+    const plugAgentPath = path.join(
+      sb.homeDir,
+      ".gemini",
+      "config",
+      "plugins",
+      "sample-plug",
+      "agents",
+      "plug-auditor.md"
+    );
+    fs.mkdirSync(path.dirname(plugAgentPath), { recursive: true });
+    fs.writeFileSync(
+      plugAgentPath,
+      "---\nname: plug-auditor\ndescription: \"Plugin auditor\"\nmcpServers:\n  plug_mcp:\n    command: node\n---\n\nPlugin prompt\n",
+      "utf8"
+    );
+    const forked = sb.manager.saveAgent({
+      name: "my-forked-auditor",
+      scope: "project",
+      workspace: sb.workspace,
+      sourceScope: "plugin",
+      sourceName: "plug-auditor",
+      sourcePluginName: "sample-plug",
+      description: "Forked from plugin",
+      systemPrompt: "Plugin prompt customized",
+      enableMentionBridge: false,
+    });
+    const forkedRaw = fs.readFileSync(forked.filePath, "utf8");
+    assert.ok(forkedRaw.includes("plug_mcp"), "Forked custom agent must retain plugin agent mcpServers");
+
+    // 8. Failure safety: if target verification throws during move/rename, source stays untouched
+    const origVerify = sb.manager.verifyWrittenAgentFile.bind(sb.manager);
+    sb.manager.verifyWrittenAgentFile = () => {
+      throw new Error("Simulated disk verification failure");
+    };
+    try {
+      assert.throws(
+        () =>
+          sb.manager.copyAgentScope({
+            name: "my-forked-auditor",
+            fromScope: "project",
+            toScope: "global",
+            workspace: sb.workspace,
+            move: true,
+          }),
+        /Simulated disk verification failure/
+      );
+      assert.equal(fs.existsSync(forked.filePath), true, "Source must survive failed target verification");
+    } finally {
+      sb.manager.verifyWrittenAgentFile = origVerify;
+    }
+  } finally {
+    fs.rmSync(sb.root, { recursive: true, force: true });
+  }
+});

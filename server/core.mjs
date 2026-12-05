@@ -98,11 +98,34 @@ export const AGENT_TEMPLATES = [
 // Low-level safe filesystem & parsing helpers
 // ──────────────────────────────────────────────────────────────
 
+export function createCodedError(code, message, extra = {}) {
+  const err = new Error(message);
+  err.code = code;
+  Object.assign(err, extra);
+  return err;
+}
+
 export function safeReadText(filePath) {
   try {
     return fs.readFileSync(filePath, "utf8");
   } catch {
     return null;
+  }
+}
+
+export function readTextStrict(filePath) {
+  try {
+    return { status: "ok", text: fs.readFileSync(filePath, "utf8"), error: null, errorCode: null };
+  } catch (err) {
+    if (err && err.code === "ENOENT") {
+      return { status: "not_found", text: null, error: null, errorCode: "ENOENT" };
+    }
+    return {
+      status: "unreadable",
+      text: null,
+      error: err instanceof Error ? err.message : String(err),
+      errorCode: err?.code || "READ_ERROR",
+    };
   }
 }
 
@@ -123,8 +146,15 @@ export function atomicWriteText(filePath, content) {
     dir,
     `.${path.basename(filePath)}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
   );
-  fs.writeFileSync(tmpPath, content, "utf8");
-  fs.renameSync(tmpPath, filePath);
+  try {
+    fs.writeFileSync(tmpPath, content, "utf8");
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    throw err;
+  }
 }
 
 export function atomicWriteJson(filePath, data) {
@@ -244,6 +274,7 @@ export function parseAgentMarkdown(content, fallbackName = "") {
         plugins: [],
       },
       extraFrontmatterLines: [],
+      extraFrontmatterKeys: [],
       body: text.trim(),
     };
   }
@@ -266,6 +297,7 @@ export function parseAgentMarkdown(content, fallbackName = "") {
 
   const parsed = {};
   const extraFrontmatterLines = [];
+  const extraFrontmatterKeys = [];
 
   let i = 0;
   while (i < lines.length) {
@@ -284,12 +316,21 @@ export function parseAgentMarkdown(content, fallbackName = "") {
     const rest = keyMatch[2].trim();
 
     if (!KNOWN_KEYS.has(key)) {
-      // Preserve this key and any indented block beneath it verbatim
+      // Preserve this key and any indented block, zero-indented YAML sequence (`- item`),
+      // comments, or blank lines beneath it verbatim
+      extraFrontmatterKeys.push(key);
       extraFrontmatterLines.push(line);
       i++;
-      while (i < lines.length && (/^\s+/.test(lines[i]) || !lines[i].trim())) {
+      while (
+        i < lines.length &&
+        (/^\s+/.test(lines[i]) || /^-(?:\s|$)/.test(lines[i]) || !lines[i].trim() || lines[i].trim().startsWith("#"))
+      ) {
         extraFrontmatterLines.push(lines[i]);
         i++;
+      }
+      // Trim trailing blank lines separating this unknown block from the next top-level key
+      while (extraFrontmatterLines.length > 0 && !extraFrontmatterLines[extraFrontmatterLines.length - 1].trim()) {
+        extraFrontmatterLines.pop();
       }
       continue;
     }
@@ -369,6 +410,7 @@ export function parseAgentMarkdown(content, fallbackName = "") {
       plugins: normalizeStrArray(parsed.plugins),
     },
     extraFrontmatterLines,
+    extraFrontmatterKeys,
     body: body.trim(),
   };
 }
@@ -412,7 +454,8 @@ export function serializeAgentMarkdown(agent, extraFrontmatterLines = []) {
   }
 
   if (Array.isArray(extraFrontmatterLines) && extraFrontmatterLines.length > 0) {
-    const trimmed = extraFrontmatterLines.filter((l, idx, arr) => !(idx === arr.length - 1 && !l.trim()));
+    const trimmed = [...extraFrontmatterLines];
+    while (trimmed.length > 0 && !trimmed[trimmed.length - 1].trim()) trimmed.pop();
     if (trimmed.length > 0) lines.push(...trimmed);
   }
 
@@ -739,7 +782,7 @@ export class AgentDockManager {
       const raw = safeReadText(filePath);
       if (raw === null) continue;
       const stat = fs.statSync(filePath);
-      const { frontmatter, body } = parseAgentMarkdown(raw, fallbackName);
+      const { frontmatter, extraFrontmatterKeys, body } = parseAgentMarkdown(raw, fallbackName);
       const agentName = frontmatter.name || fallbackName;
       const toolCheck = validateToolsList(frontmatter.tools);
 
@@ -760,6 +803,7 @@ export class AgentDockManager {
         commandExecutionPolicy: frontmatter.commandExecutionPolicy,
         skills: frontmatter.skills,
         plugins: frontmatter.plugins,
+        extraFrontmatterKeys: extraFrontmatterKeys || [],
         systemPrompt: body,
         scope,
         layout,
@@ -839,10 +883,98 @@ export class AgentDockManager {
         ? this.getGlobalAgentsDir()
         : this.getProjectAgentsDir(workspace);
     const dirStyle = path.join(baseDir, name, "agent.md");
-    if (fs.existsSync(dirStyle)) return { filePath: dirStyle, layout: "dir" };
     const flatStyle = path.join(baseDir, `${name}.md`);
-    if (fs.existsSync(flatStyle)) return { filePath: flatStyle, layout: "flat" };
-    return { filePath: dirStyle, layout: "dir" };
+    const dirExists = fs.existsSync(dirStyle);
+    const flatExists = fs.existsSync(flatStyle);
+    if (dirExists) {
+      return {
+        filePath: dirStyle,
+        layout: "dir",
+        exists: true,
+        allPaths: flatExists ? [dirStyle, flatStyle] : [dirStyle],
+      };
+    }
+    if (flatExists) {
+      return { filePath: flatStyle, layout: "flat", exists: true, allPaths: [flatStyle] };
+    }
+    return { filePath: dirStyle, layout: "dir", exists: false, allPaths: [] };
+  }
+
+  locateAgentSourceFile({ scope, name, workspace = "", pluginName = "" }) {
+    const nameCheck = validateAgentName(name);
+    if (!nameCheck.ok) throw createCodedError("INVALID_AGENT_NAME", nameCheck.error);
+    const cleanName = nameCheck.name;
+    const resolvedWs = workspace ? path.resolve(workspace) : "";
+
+    if (scope === "project" || scope === "global") {
+      if (scope === "project" && !resolvedWs) {
+        throw createCodedError("WORKSPACE_REQUIRED", "Workspace path is required to locate a project agent.");
+      }
+      const found = this.findExistingAgentFile(scope, cleanName, resolvedWs);
+      if (!found.exists) return null;
+      return found;
+    }
+
+    if (scope === "plugin") {
+      const safePlug = String(pluginName || "").trim();
+      if (
+        safePlug &&
+        (safePlug !== path.basename(safePlug) || safePlug.includes("..") || safePlug.includes("/") || safePlug.includes("\\"))
+      ) {
+        throw createCodedError("INVALID_PLUGIN_NAME", `Unsafe plugin name "${safePlug}".`);
+      }
+      const pluginRoots = [path.join(this.configDir, "plugins")];
+      if (resolvedWs) pluginRoots.push(path.join(resolvedWs, ".agents", "plugins"));
+      for (const pRoot of pluginRoots) {
+        if (!fs.existsSync(pRoot)) continue;
+        const candidatePlugins = safePlug
+          ? [safePlug]
+          : fs
+              .readdirSync(pRoot, { withFileTypes: true })
+              .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+              .map((d) => d.name);
+        for (const pDirName of candidatePlugins) {
+          const agentsDir = path.join(pRoot, pDirName, "agents");
+          const dirStyle = path.join(agentsDir, cleanName, "agent.md");
+          if (fs.existsSync(dirStyle)) return { filePath: dirStyle, layout: "dir", exists: true, pluginName: pDirName };
+          const flatStyle = path.join(agentsDir, `${cleanName}.md`);
+          if (fs.existsSync(flatStyle)) return { filePath: flatStyle, layout: "flat", exists: true, pluginName: pDirName };
+        }
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  verifyWrittenAgentFile(filePath, expectedName, expectedExtraLines = []) {
+    const readRes = readTextStrict(filePath);
+    if (readRes.status !== "ok" || !readRes.text) {
+      throw createCodedError(
+        "AGENT_VERIFY_FAILED",
+        `Written agent file "${filePath}" could not be verified after save.`
+      );
+    }
+    const parsed = parseAgentMarkdown(readRes.text, expectedName);
+    if (parsed.frontmatter.name !== expectedName) {
+      throw createCodedError(
+        "AGENT_VERIFY_FAILED",
+        `Written agent file "${filePath}" failed frontmatter name verification.`
+      );
+    }
+    const nonEmptyExpected = (expectedExtraLines || []).filter((l) => l.trim().length > 0);
+    if (nonEmptyExpected.length > 0) {
+      const actualSet = new Set((parsed.extraFrontmatterLines || []).map((l) => l.trimEnd()));
+      for (const line of nonEmptyExpected) {
+        if (!actualSet.has(line.trimEnd())) {
+          throw createCodedError(
+            "AGENT_VERIFY_FAILED",
+            `Written agent file "${filePath}" lost advanced frontmatter line: ${line.trim()}`
+          );
+        }
+      }
+    }
+    return parsed;
   }
 
   saveAgent(payload) {
@@ -879,13 +1011,76 @@ export class AgentDockManager {
       ? [...new Set(payload.plugins.map((p) => String(p || "").trim()).filter(Boolean))]
       : [];
 
-    // Preserve extra YAML keys (like mcpServers) if updating existing file
-    const existing = this.findExistingAgentFile(scope, name, workspace);
+    const prevName = String(payload.previousName || "").trim();
+    const isRename = Boolean(prevName && prevName !== name);
+    const isSameNameEdit = Boolean(prevName && prevName === name);
+    const hasExplicitSource = Boolean(payload.sourceScope && payload.sourceName);
+    const overwrite = Boolean(payload.overwrite);
+
+    const target = this.findExistingAgentFile(scope, name, workspace);
+
+    // Guard against silent target overwrites & cross-contamination on create, rename, copy, or fork
+    if (target.exists && !isSameNameEdit && !overwrite) {
+      throw createCodedError(
+        "AGENT_ALREADY_EXISTS",
+        `Agent "${name}" already exists in ${scope} scope (${target.filePath}). Choose another name or pass overwrite=true.`,
+        { name, scope, filePath: target.filePath }
+      );
+    }
+
+    // Resolve and preserve complete extra YAML frontmatter (e.g. mcpServers) from the TRUE source file
     let extraFrontmatterLines = [];
-    if (fs.existsSync(existing.filePath)) {
-      const prevRaw = safeReadText(existing.filePath);
-      if (prevRaw) {
-        extraFrontmatterLines = parseAgentMarkdown(prevRaw, name).extraFrontmatterLines;
+    if (isRename) {
+      const prevCheck = validateAgentName(prevName);
+      if (!prevCheck.ok) {
+        throw createCodedError("INVALID_AGENT_NAME", `Invalid previousName: ${prevCheck.error}`);
+      }
+      const srcFile = this.findExistingAgentFile(scope, prevCheck.name, workspace);
+      if (!srcFile.exists) {
+        throw createCodedError(
+          "AGENT_SOURCE_NOT_FOUND",
+          `Source agent "${prevCheck.name}" not found in ${scope} scope for rename.`
+        );
+      }
+      const srcRead = readTextStrict(srcFile.filePath);
+      if (srcRead.status !== "ok") {
+        throw createCodedError(
+          "AGENT_SOURCE_UNREADABLE",
+          `Cannot read source agent "${srcFile.filePath}" (${srcRead.error}). Aborting rename.`
+        );
+      }
+      extraFrontmatterLines = parseAgentMarkdown(srcRead.text, prevCheck.name).extraFrontmatterLines;
+    } else if (hasExplicitSource) {
+      const srcFile = this.locateAgentSourceFile({
+        scope: payload.sourceScope,
+        name: payload.sourceName,
+        workspace,
+        pluginName: payload.sourcePluginName || "",
+      });
+      if (!srcFile || !srcFile.exists) {
+        throw createCodedError(
+          "AGENT_SOURCE_NOT_FOUND",
+          `Source agent "${payload.sourceName}" (${payload.sourceScope}) not found.`
+        );
+      }
+      const srcRead = readTextStrict(srcFile.filePath);
+      if (srcRead.status !== "ok") {
+        throw createCodedError(
+          "AGENT_SOURCE_UNREADABLE",
+          `Cannot read source agent "${srcFile.filePath}" (${srcRead.error}). Aborting copy.`
+        );
+      }
+      extraFrontmatterLines = parseAgentMarkdown(srcRead.text, payload.sourceName).extraFrontmatterLines;
+    } else if (target.exists) {
+      const prevRead = readTextStrict(target.filePath);
+      if (prevRead.status === "unreadable") {
+        throw createCodedError(
+          "AGENT_SOURCE_UNREADABLE",
+          `Cannot read existing agent "${target.filePath}" (${prevRead.error}). Refusing to overwrite.`
+        );
+      }
+      if (prevRead.status === "ok" && prevRead.text) {
+        extraFrontmatterLines = parseAgentMarkdown(prevRead.text, name).extraFrontmatterLines;
       }
     }
 
@@ -903,29 +1098,32 @@ export class AgentDockManager {
     };
 
     const markdown = serializeAgentMarkdown(agentData, extraFrontmatterLines);
-    atomicWriteText(existing.filePath, markdown);
+    atomicWriteText(target.filePath, markdown);
 
-    // Handle rename cleanup if previousName was explicitly provided and differs
-    const prevName = String(payload.previousName || "").trim();
-    if (prevName && prevName !== name && validateAgentName(prevName).ok) {
-      this.deleteAgent({ name: prevName, scope, workspace, silentMissing: true });
-    }
+    // Verify target file integrity BEFORE removing source on rename
+    const verified = this.verifyWrittenAgentFile(target.filePath, name, extraFrontmatterLines);
 
     const enableBridge = payload.enableMentionBridge !== false;
     let bridgeResult = null;
     let bridgeWarning = "";
     try {
-      bridgeResult = this.syncBridgeRule(agentData, scope, workspace, existing.filePath, enableBridge);
+      bridgeResult = this.syncBridgeRule(agentData, scope, workspace, target.filePath, enableBridge);
     } catch (err) {
       bridgeWarning = err instanceof Error ? err.message : String(err);
+    }
+
+    // Only delete previous agent AFTER target write & verification succeed
+    if (isRename) {
+      this.deleteAgent({ name: prevName, scope, workspace, silentMissing: true });
     }
 
     return {
       ok: true,
       name,
       scope,
-      filePath: existing.filePath,
+      filePath: target.filePath,
       unknownTools: toolCheck.unknown,
+      extraFrontmatterKeys: verified.extraFrontmatterKeys || [],
       bridge: bridgeResult,
       bridgeWarning,
       mentionSyntax: `@rules:agent-${name}`,
@@ -994,8 +1192,26 @@ export class AgentDockManager {
     return { ok: true, name: nameCheck.name, scope, bridge };
   }
 
-  copyAgentScope({ name, fromScope, toScope, workspace = "", pluginName = "", move = false }) {
+  copyAgentScope({
+    name,
+    fromScope,
+    toScope,
+    workspace = "",
+    pluginName = "",
+    move = false,
+    overwrite = false,
+    enableMentionBridge,
+  }) {
     const resolvedWs = workspace ? path.resolve(workspace) : "";
+    if (toScope !== "project" && toScope !== "global") {
+      throw new Error("Target scope must be 'project' or 'global'.");
+    }
+    if (fromScope === toScope) {
+      throw createCodedError(
+        "AGENT_SAME_SCOPE",
+        `Source and target scope are both "${toScope}". Use rename or choose a different target scope.`
+      );
+    }
     const list = this.listAgents(resolvedWs).agents;
     const src = list.find(
       (a) =>
@@ -1004,14 +1220,24 @@ export class AgentDockManager {
         (!pluginName || a.pluginName === pluginName)
     );
     if (!src) throw new Error(`Source agent "${name}" (${fromScope}) not found.`);
-    if (toScope !== "project" && toScope !== "global") {
-      throw new Error("Target scope must be 'project' or 'global'.");
-    }
 
+    const finalEnableBridge =
+      enableMentionBridge !== undefined
+        ? Boolean(enableMentionBridge)
+        : fromScope === "plugin"
+          ? true
+          : Boolean(src.bridgeEnabled);
+
+    // saveAgent checks target conflicts (unless overwrite=true), copies full extra frontmatter
+    // directly from the source file, and verifies written target integrity before returning.
     const saved = this.saveAgent({
       name: src.name,
       scope: toScope,
       workspace: resolvedWs,
+      sourceScope: fromScope,
+      sourceName: src.name,
+      sourcePluginName: src.pluginName || pluginName || "",
+      overwrite: Boolean(overwrite),
       description: src.description || `Copied from ${fromScope} agent ${src.name}`,
       systemPrompt: src.systemPrompt,
       tools: src.tools,
@@ -1021,9 +1247,10 @@ export class AgentDockManager {
       commandExecutionPolicy: src.commandExecutionPolicy,
       skills: src.skills,
       plugins: src.plugins,
-      enableMentionBridge: src.bridgeEnabled || true,
+      enableMentionBridge: finalEnableBridge,
     });
 
+    // Only delete source on move AFTER target write & verification succeeded
     if (move && !src.readonly && fromScope !== toScope) {
       this.deleteAgent({ name: src.name, scope: fromScope, workspace: resolvedWs, silentMissing: true });
     }
