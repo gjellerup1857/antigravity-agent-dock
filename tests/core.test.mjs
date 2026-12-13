@@ -766,3 +766,89 @@ Audit SQL migrations safely.
     fs.rmSync(sb.root, { recursive: true, force: true });
   }
 });
+
+test("Security Hardening: subagent-ledger & hook enforce 0600/0700, backup corrupted/non-array JSON, and refuse unreadable overwrite (DT-02)", async () => {
+  const sb = makeSandbox();
+  try {
+    if (process.platform !== "win32") fs.chmodSync(sb.dataDir, 0o755);
+    const ledgerPath = path.join(sb.dataDir, "subagent-ledger.json");
+
+    // 1. Corrupted JSON syntax -> backed up as 0600 .bak before safe rebuild
+    const brokenSyntax = "[{\"id\":\"lost-entry\"";
+    fs.writeFileSync(ledgerPath, brokenSyntax, { mode: 0o644 });
+    sb.manager.recordSubagentEvent({
+      conversationId: "c1",
+      kind: "invoke_subagent",
+      typeName: "research",
+      role: "Analyst",
+      prompt: "Inspect repo",
+    });
+
+    // 2. Valid JSON but non-array root -> backed up as 0600 .bak before safe rebuild
+    const nonArrayJson = JSON.stringify({ unexpected: "object-root" });
+    fs.writeFileSync(ledgerPath, nonArrayJson, { mode: 0o644 });
+    sb.manager.recordSubagentEvent({
+      conversationId: "c2",
+      kind: "define_subagent",
+      typeName: "custom-checker",
+      role: "Checker",
+      systemPrompt: "Verify invariants",
+    });
+
+    const backupsDir = path.join(sb.dataDir, "backups");
+    const bakFiles = fs.readdirSync(backupsDir).filter((f) => f.endsWith(".bak"));
+    assert.ok(bakFiles.length >= 2, "Both syntax-corrupted and non-array ledgers must be backed up");
+    const bakContents = bakFiles.map((f) => fs.readFileSync(path.join(backupsDir, f), "utf8"));
+    assert.ok(bakContents.includes(brokenSyntax));
+    assert.ok(bakContents.includes(nonArrayJson));
+
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(sb.dataDir).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(backupsDir).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(ledgerPath).mode & 0o777, 0o600);
+      for (const bf of bakFiles) {
+        assert.equal(fs.statSync(path.join(backupsDir, bf)).mode & 0o777, 0o600);
+      }
+
+      // 3. Unreadable ledger (0000) must refuse overwrite (skip if running as root)
+      if (process.getuid && process.getuid() !== 0) {
+        fs.chmodSync(ledgerPath, 0o000);
+        try {
+          assert.throws(
+            () =>
+              sb.manager.recordSubagentEvent({
+                conversationId: "c3",
+                kind: "invoke_subagent",
+                typeName: "research",
+                role: "Blocked",
+              }),
+            /Refusing to overwrite/
+          );
+        } finally {
+          fs.chmodSync(ledgerPath, 0o600);
+        }
+        // Original content from step 2 must remain intact
+        const survived = JSON.parse(fs.readFileSync(ledgerPath, "utf8"));
+        assert.equal(survived[0].typeName, "custom-checker");
+      }
+
+      // 4. track-workspace.mjs hook tightens pre-existing 0755 dir to 0700 and writes 0600 active-session.json
+      const hookDir = path.join(sb.root, "hook-data");
+      fs.mkdirSync(hookDir, { recursive: true, mode: 0o755 });
+      fs.chmodSync(hookDir, 0o755);
+      await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, "server", "track-workspace.mjs")], {
+          env: { ...process.env, PLUGIN_DATA: hookDir },
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        child.on("error", reject);
+        child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))));
+        child.stdin.end(JSON.stringify({ workspacePaths: [sb.workspace], conversationId: "ad-conv" }));
+      });
+      assert.equal(fs.statSync(hookDir).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(path.join(hookDir, "active-session.json")).mode & 0o777, 0o600);
+    }
+  } finally {
+    fs.rmSync(sb.root, { recursive: true, force: true });
+  }
+});

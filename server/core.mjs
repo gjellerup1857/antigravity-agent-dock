@@ -139,15 +139,29 @@ export function safeReadJson(filePath, fallback = null) {
   }
 }
 
-export function atomicWriteText(filePath, content) {
+function ensureDirMode(dir, dirMode = null) {
+  fs.mkdirSync(dir, dirMode ? { recursive: true, mode: dirMode } : { recursive: true });
+  if (dirMode && process.platform !== "win32") {
+    try {
+      fs.chmodSync(dir, dirMode);
+    } catch {}
+  }
+}
+
+export function atomicWriteText(filePath, content, { mode = null, dirMode = null } = {}) {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
+  ensureDirMode(dir, dirMode);
   const tmpPath = path.join(
     dir,
     `.${path.basename(filePath)}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
   );
   try {
-    fs.writeFileSync(tmpPath, content, "utf8");
+    fs.writeFileSync(tmpPath, content, mode ? { encoding: "utf8", mode } : "utf8");
+    if (mode && process.platform !== "win32") {
+      try {
+        fs.chmodSync(tmpPath, mode);
+      } catch {}
+    }
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try {
@@ -157,8 +171,8 @@ export function atomicWriteText(filePath, content) {
   }
 }
 
-export function atomicWriteJson(filePath, data) {
-  atomicWriteText(filePath, JSON.stringify(data, null, 2) + "\n");
+export function atomicWriteJson(filePath, data, opts = {}) {
+  atomicWriteText(filePath, JSON.stringify(data, null, 2) + "\n", opts);
 }
 
 export function validateAgentName(raw) {
@@ -1261,14 +1275,98 @@ export class AgentDockManager {
   // Subagent Radar: Real-Time Hook Ledger + Transcript Scanner
   // ──────────────────────────────────────────────────────────────
 
+  _backupCorruptedLedger(rawText, reason = "corrupted") {
+    if (typeof rawText !== "string") return "";
+    try {
+      ensureDirMode(this.dataDir, 0o700);
+      const backupsDir = path.join(this.dataDir, "backups");
+      ensureDirMode(backupsDir, 0o700);
+      const base = path.basename(this.ledgerPath).replace(/[^a-z0-9._-]/gi, "_");
+      const hash8 = crypto.createHash("sha256").update(rawText).digest("hex").slice(0, 8);
+      const backupPath = path.join(backupsDir, `${base}.${reason}.${hash8}.bak`);
+      if (!fs.existsSync(backupPath)) {
+        atomicWriteText(backupPath, rawText, { mode: 0o600, dirMode: 0o700 });
+      } else if (process.platform !== "win32") {
+        try {
+          fs.chmodSync(backupPath, 0o600);
+        } catch {}
+      }
+      try {
+        const files = fs
+          .readdirSync(backupsDir)
+          .filter((f) => f.endsWith(".bak"))
+          .map((f) => {
+            const p = path.join(backupsDir, f);
+            return { p, mtime: fs.statSync(p).mtimeMs };
+          })
+          .sort((a, b) => b.mtime - a.mtime);
+        for (const old of files.slice(20)) {
+          try {
+            fs.unlinkSync(old.p);
+          } catch {}
+        }
+      } catch {}
+      return backupPath;
+    } catch {
+      return "";
+    }
+  }
+
+  _readLedgerStrict() {
+    const readRes = readTextStrict(this.ledgerPath);
+    if (readRes.status === "not_found") {
+      return { status: "missing", items: [], rawText: null, error: null, errorCode: "ENOENT" };
+    }
+    if (readRes.status === "unreadable") {
+      return {
+        status: "unreadable",
+        items: null,
+        rawText: null,
+        error: readRes.error,
+        errorCode: readRes.errorCode,
+      };
+    }
+    try {
+      const parsed = JSON.parse(readRes.text);
+      if (!Array.isArray(parsed)) {
+        return {
+          status: "invalid_shape",
+          items: null,
+          rawText: readRes.text,
+          error: "Ledger JSON root must be an array",
+          errorCode: "INVALID_SHAPE",
+        };
+      }
+      return { status: "ok", items: parsed, rawText: readRes.text, error: null, errorCode: null };
+    } catch (err) {
+      return {
+        status: "corrupted",
+        items: null,
+        rawText: readRes.text,
+        error: err instanceof Error ? err.message : String(err),
+        errorCode: "SYNTAX_ERROR",
+      };
+    }
+  }
+
   readLedger() {
-    const data = safeReadJson(this.ledgerPath, []);
-    return Array.isArray(data) ? data : [];
+    const res = this._readLedgerStrict();
+    return res.status === "ok" ? res.items : [];
   }
 
   recordSubagentEvent(event) {
     if (!event || typeof event !== "object") return null;
-    const ledger = this.readLedger();
+    const before = this._readLedgerStrict();
+    if (before.status === "unreadable") {
+      throw createCodedError(
+        "LEDGER_UNREADABLE",
+        `Cannot read subagent ledger "${this.ledgerPath}" (${before.errorCode}: ${before.error}). Refusing to overwrite.`
+      );
+    }
+    if (before.status === "corrupted" || before.status === "invalid_shape") {
+      this._backupCorruptedLedger(before.rawText, before.status);
+    }
+    const ledger = before.status === "ok" ? [...before.items] : [];
     const id =
       event.id ||
       crypto
@@ -1313,7 +1411,7 @@ export class AgentDockManager {
     }
 
     const capped = ledger.slice(0, 150);
-    atomicWriteJson(this.ledgerPath, capped);
+    atomicWriteJson(this.ledgerPath, capped, { mode: 0o600, dirMode: 0o700 });
     return record;
   }
 

@@ -11,6 +11,13 @@
 
 ---
 
+## 解決什麼問題與產品價值 What Problem It Solves & Value Delivered
+
+- **解決什麼問題（Problem Solved）**：解決手寫 `.agents/agents/<name>/agent.md` YAML 繁瑣且工具白名單拼錯會導致子代理無聲掛起、對話中動態打造的優質子代理用完即逝、以及原生 `@` 選單無法直接點名與並行委派自訂代理的痛點。
+- **產生什麼價值（Value Delivered）**：透過 `/new-agent` 工具白名單防呆表單與 `/save-agent` 雙源 Subagent Radar（融合 `PostToolUse` 帳本與本機 Transcript），10 秒將任何狀態的臨時子代理晉升為永久專家；獨創零常駐 Token 的 `@rules:agent-` 橋接規則實現原生 `@` 選單多代理並行派工，並支援無損保留進階 YAML 與 `0600`/`0700` 本地安全強化（11/11 測試通過）。
+
+---
+
 ## Before vs. After Agent Dock
 
 | Workflow | Before (Manual Antigravity Setup) | After (With Agent Dock) |
@@ -102,13 +109,15 @@ agy plugin validate .
 
 ---
 
-## Dock 系列外掛生態 Dock Plugin Family
+## Antigravity 外掛生態系 Antigravity Plugin Ecosystem
 
 | Plugin | Focus | Install Command |
 | :--- | :--- | :--- |
-| **[Skill Dock](https://github.com/gjellerup1857/antigravity-skill-dock)** | Per-project Skills, Rules, Agents & MCP library manager + Skill Mixer | `agy plugin install https://github.com/gjellerup1857/antigravity-skill-dock` |
+| **[Ora](https://github.com/gjellerup1857/antigravity-ora)** | Dual k-hop code/feature graphs, CaptureOnce secret firewall, bilingual BM25 traces & evidence-gated DAG autopilot | `agy plugin install https://github.com/gjellerup1857/antigravity-ora` |
+| **[Context Dock](https://github.com/gjellerup1857/antigravity-context-dock)** | 5-dimension context health monitor, color-coded Turn Minimap, 0-token chat health bars & 1-click Smart Handoff | `agy plugin install https://github.com/gjellerup1857/antigravity-context-dock` |
+| **[Skill Dock](https://github.com/gjellerup1857/antigravity-skill-dock)** | Per-project Skills, Rules, Agents & MCP library manager + Skill Mixer dedup & 2-way diff sync | `agy plugin install https://github.com/gjellerup1857/antigravity-skill-dock` |
 | **[Agent Dock](https://github.com/gjellerup1857/antigravity-agent-dock)** | Inline `/new-agent` builder, live Subagent Radar (`/save-agent`), and `@rules:agent-` mention bridge | `agy plugin install https://github.com/gjellerup1857/antigravity-agent-dock` |
-| **[MCP Dock](https://github.com/gjellerup1857/antigravity-mcp-dock)** | Inline `/new-mcp` builder & JSON importer, live Stdio/HTTP connection probe, and 3-scope MCP manager | `agy plugin install https://github.com/gjellerup1857/antigravity-mcp-dock` |
+| **[MCP Dock](https://github.com/gjellerup1857/antigravity-mcp-dock)** | Inline `/new-mcp` builder & JSON importer, live SSRF-safe Stdio/HTTP probe, and 3-scope MCP manager | `agy plugin install https://github.com/gjellerup1857/antigravity-mcp-dock` |
 
 ---
 
